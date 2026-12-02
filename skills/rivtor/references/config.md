@@ -145,27 +145,28 @@ sleep.
 
 ## Plans and limits
 
-|  | Free | Hobby | Pro | Team |
+|  | Free | Builder | Pro | Team |
 | --- | --- | --- | --- | --- |
-| Price (USD/month) | 0 | 19 | 49 | 199 |
-| Projects | 3 | 5 | unlimited | unlimited |
-| Services per project | 3 | 5 | 10 | 20 |
-| Container RAM | 512 MB per app | 1 GB total | 3 GB total | 10 GB total |
-| Always on | no, sleeps after 60 min idle | yes | yes | yes |
-| Postgres | 1 GB per project | 5 GB | 20 GB | 80 GB |
+| Price (USD/month) | 0 | 59 | 179 | 699 (3 seats, +69/seat) |
+| Projects | 1 | 5 | unlimited | unlimited |
+| Services per project | 2 | 5 | 10 | 20 |
+| Container RAM | 256 MB per app | 1 GB total | 3 GB total | 10 GB total |
+| Always on | no, sleeps after 15 min idle | yes | yes | yes |
+| Postgres | 256 MB | 5 GB | 20 GB | 80 GB |
 | Redis | 50 MB | 100 MB | 256 MB | 1 GB |
-| File storage | 1 GB | 10 GB | 50 GB | 200 GB |
-| Custom domains | 1 | 3 | 20 | 50 |
+| File storage | 500 MB | 10 GB | 50 GB | 200 GB |
+| Bandwidth | 2 GB | 25 GB | 100 GB | 400 GB |
+| Custom domains | none (rivtor.app only) | 3 | 20 | 50 |
+| Backups and restore | none | 14 days | 30 days | 30 days |
 | Teammates | no | no | yes | yes |
 | Production re-checks | none | daily | every 15 min | every 5 min |
 
-- Free and Hobby stop at a limit and offer an upgrade; Pro and Team bill overage up to a spend
+- Free and Builder stop at a limit and offer an upgrade; Pro and Team bill overage up to a spend
   cap. Nothing running is deleted.
 - Builds get 15 minutes and 4 GB of memory.
-- Sleep and wake (Free): container apps sleep after 60 minutes without a request and wake on the
+- Sleep and wake (Free): container apps sleep after 15 minutes without a request and wake on the
   next request in about a second; the first request waits. Static sites and databases never
   sleep. Paid plans are always on.
-- Free is for personal, non-commercial projects; phone or card verification is required before
-  an app can stay always on or use a custom domain.
+- Free is for personal, non-commercial projects; custom domains need a paid plan.
 - Yearly billing pays for 10 months. Upgrades go through the `upgrade` tool or
   `rivtor upgrade`, only when the user asks.

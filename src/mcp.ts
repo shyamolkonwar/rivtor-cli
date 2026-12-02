@@ -491,16 +491,16 @@ export function createMcpServer(deps: McpDeps): McpServer {
     "upgrade",
     {
       title: "Upgrade plan",
-      description: "Create a checkout link for upgrading the user's Rivtor plan (hobby, pro or team). No charge is made by this tool; payment is completed in the browser.",
+      description: "Create a checkout link for upgrading the user's Rivtor plan (starter, builder, pro or team; \"hobby\" is the old name of builder). No charge is made by this tool; payment is completed in the browser.",
       inputSchema: {
-        plan: z.enum(["hobby", "pro", "team"]).optional().describe("Default hobby."),
+        plan: z.enum(["starter", "builder", "hobby", "pro", "team"]).optional().describe("Default builder."),
         interval: z.enum(["month", "year"]).optional().describe("Default month."),
       },
       annotations: { ...WRITE, openWorldHint: true },
     },
     wrap("limits", async (args: { plan?: string; interval?: string }) => {
       const client = await deps.getClient();
-      return ok(await client.checkout({ plan: args.plan ?? "hobby", interval: args.interval ?? "month" }));
+      return ok(await client.checkout({ plan: args.plan === "builder" || !args.plan ? "hobby" : args.plan, interval: args.interval ?? "month" }));
     }),
   );
 

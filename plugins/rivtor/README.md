@@ -39,8 +39,8 @@ nothing: it only connects Claude Code to Rivtor's MCP server after you sign in.
 
 ## Support
 
-- Email: support@rivtor.com
-- Privacy and legal: legal@rivtor.com
+- Email: official@rivtor.com
+- Privacy and legal: official@rivtor.com
 - Issues: https://github.com/shyamolkonwar/rivtor-cli/issues
 
 ## License

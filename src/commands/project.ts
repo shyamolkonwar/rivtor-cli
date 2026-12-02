@@ -195,21 +195,28 @@ export function registerProject(program: Command): void {
   program
     .command("upgrade")
     .description("Open a checkout link to upgrade your plan")
-    .argument("[plan]", "hobby | pro | team", "hobby")
+    .argument("[plan]", "starter | builder | pro | team", "builder")
     .option("--interval <interval>", "month | year", "month")
-    .option("--provider <provider>", "stripe | razorpay")
-    .option("--currency <currency>", "usd | inr")
+    .option("--seats <n>", "team seats (3 included; extra seats are billed per seat)")
     .option("--no-open", "print the link without opening a browser")
     .option("--json", "print JSON")
     .action(
-      action(async (plan: string, opts: { interval: string; provider?: string; currency?: string; open: boolean; json?: boolean }) => {
-        if (!["hobby", "pro", "team"].includes(plan)) throw new CliError(`Unknown plan "${plan}". Choose hobby, pro or team.`);
+      action(async (plan: string, opts: { interval: string; seats?: string; open: boolean; json?: boolean }) => {
+        if (!["starter", "builder", "hobby", "pro", "team"].includes(plan)) throw new CliError(`Unknown plan "${plan}". Choose starter, builder, pro or team.`);
+        if (plan === "builder") plan = "hobby"; // stored id of the Builder plan
         if (!["month", "year"].includes(opts.interval)) throw new CliError(`--interval must be "month" or "year".`);
-        const res = await (await getClient()).checkout({ plan, interval: opts.interval, provider: opts.provider, currency: opts.currency });
+        const seats = opts.seats === undefined ? undefined : Number(opts.seats);
+        if (seats !== undefined && (!Number.isInteger(seats) || seats < 1)) throw new CliError("--seats must be a whole number.");
+        const res = await (await getClient()).checkout({ plan, interval: opts.interval, ...(seats ? { seats } : {}) });
         if (opts.json) return printJson(res);
         const link = str(res.url);
         if (!link) throw new CliError("The API did not return a checkout URL.");
+        if (res.kind === "update") {
+          process.stdout.write(`${pc.green("✓")} ${str(res.message) || `Switched to ${plan}.`}\n`);
+          return;
+        }
         process.stdout.write(`Upgrade to ${pc.bold(plan)}: ${url(link)}\n`);
+        if (str(res.message)) process.stdout.write(`${pc.dim(str(res.message))}\n`);
         if (opts.open && process.stdout.isTTY) openInBrowser(link);
       }),
     );

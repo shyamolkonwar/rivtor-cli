@@ -145,28 +145,31 @@ export const VERIFY_LIMITS = {
 
 /** Production re-check interval per plan (null = no production watch). */
 export const RECHECK_INTERVAL_MS: Record<
-  "free" | "hobby" | "pro" | "team",
+  "free" | "starter" | "hobby" | "pro" | "team",
   number | null
 > = {
   free: null,
+  starter: 24 * 60 * 60_000,
   hobby: 24 * 60 * 60_000,
   pro: 15 * 60_000,
   team: 5 * 60_000,
 };
 
 export const ERROR_RETENTION_DAYS: Record<
-  "free" | "hobby" | "pro" | "team",
+  "free" | "starter" | "hobby" | "pro" | "team",
   number
 > = {
   free: 0,
+  starter: 7,
   hobby: 7,
   pro: 30,
   team: 90,
 };
 
-export const JOURNEY_LIMIT: Record<"free" | "hobby" | "pro" | "team", number> =
+export const JOURNEY_LIMIT: Record<"free" | "starter" | "hobby" | "pro" | "team", number> =
   {
     free: 0,
+    starter: 0,
     hobby: 0,
     pro: 5,
     team: 25,

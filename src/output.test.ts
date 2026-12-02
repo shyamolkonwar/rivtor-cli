@@ -42,7 +42,10 @@ describe("output", () => {
             { name: "web", rootDir: "apps/web", kind: "web", runtime: "container", builder: "railpack", language: "node", framework: "nextjs", buildCommand: null, startCommand: null, outputDir: null, port: 3000, healthPath: "/", migrateCommand: null, dataNeeds: [], envNames: [], wiring: { NEXT_PUBLIC_API_URL: "api" }, public: true, contentHash: "" },
           ],
           data: ["postgres"],
-          env: [{ service: "web", key: "NEXT_PUBLIC_API_URL", source: "wired", valuePreview: "https://shop-api.rivtor.app" }],
+          env: [
+            { service: "web", key: "NEXT_PUBLIC_API_URL", source: "wired", valuePreview: "https://shop-api.rivtor.app" },
+            { service: "web", key: "OPTIONAL_DOC", source: "example", valuePreview: "<example; not applied>" },
+          ],
           missingSecrets: [],
           assumptions: [{ service: "api", message: "Assumed port 8000", override: "deploy.toml services.api.port" }],
           warnings: [],
@@ -53,6 +56,9 @@ describe("output", () => {
     expect(s).toContain("web.NEXT_PUBLIC_API_URL → api");
     expect(s).toContain("Data  postgres");
     expect(s).toContain("[api] Assumed port 8000");
+    expect(s).toContain("OPTIONAL_DOC");
+    expect(s).toContain("example");
+    expect(s).toContain("<example; not applied>");
   });
 
   it("formats durations", () => {

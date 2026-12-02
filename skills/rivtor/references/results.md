@@ -37,7 +37,7 @@ Returned by `deploy` (and `rollback`).
 | --- | --- |
 | `services[]` | Detected services: `name`, `rootDir`, `kind`, `builder`, `language`, `framework`, `buildCommand`, `startCommand`, `outputDir`, `port`, `healthPath`, `migrateCommand`, `dataNeeds`, `envNames`, `wiring`, `public`. |
 | `data` | Data services to provision. |
-| `env[]` | `{service, key, source: wired/data/user, valuePreview}`. |
+| `env[]` | `{service, key, source: wired/data/user/example, valuePreview}`. `example` is unapplied documentation; its literal value is never returned and it does not by itself make a name required. |
 | `missingSecrets[]` | `{name, service, usedIn: ["api/payments.py:3"]}`. Ask the user for these. |
 | `assumptions[]` | `{service, message, override}`: what detection assumed and the `deploy.toml` key that changes it. |
 | `warnings[]` | Read and act on these before deploying. |
@@ -113,8 +113,8 @@ Returned by `issues`.
 | `stack[]`, `request` | Production error stack and request (`method`, `path`, `status`, `ms`). |
 | `rollbackHint` | Rollback suggestion, when available. |
 
-Production re-check interval by plan: Free none, Hobby daily, Pro every 15 minutes, Team every
-5 minutes. Error retention: Hobby 7 days, Pro 30, Team 90.
+Production re-check interval by plan: Free none, Builder daily, Pro every 15 minutes, Team every
+5 minutes. Error retention: Builder 7 days, Pro 30, Team 90.
 
 ## Other responses
 

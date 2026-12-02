@@ -99,7 +99,7 @@ Report pages and screenshots require sign-in and project membership. Sharing a r
 | `rivtor db export -o backup.dump`                                                                 | Download a `pg_dump` in custom format                             |
 | `rivtor domain add <hostname> [--service]`                                                        | Attach a custom domain and print the DNS record to create         |
 | `rivtor destroy [project] [--approval-token <rva_...>]`                                           | Delete a project and all its data (API keys: after your approval) |
-| `rivtor upgrade [hobby\|pro\|team] [--interval month\|year]`                                      | Open a checkout link                                              |
+| `rivtor upgrade [builder\|pro\|team] [--interval month\|year]`                                      | Open a checkout link                                              |
 | `rivtor mcp`                                                                                      | Run the MCP server over stdio                                     |
 | `rivtor skills install [--target claude\|codex\|cursor\|all] [--project]`                         | Install the Rivtor agent skill                                    |
 | `rivtor skills path`                                                                              | Print the folder of the bundled skill                             |

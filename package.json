@@ -1,6 +1,6 @@
 {
   "name": "rivtor",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "mcpName": "com.rivtor/rivtor",
   "description": "Deploy any app with one call. CLI + MCP server for Rivtor.",
   "keywords": [

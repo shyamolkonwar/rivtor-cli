@@ -75,7 +75,7 @@ The app must listen on `0.0.0.0` and the port in `PORT`, e.g.
 | `node_version_mismatch` | Pin Node in `package.json` (`"engines": { "node": "22.x" }`) or `.nvmrc`/`.node-version`; upgrade incompatible dependencies. |
 | `native_module_build_failed` | Replace with a prebuilt/pure-JS package (`bcrypt` → `bcryptjs`, `node-sass` → `sass`, `canvas` → `@napi-rs/canvas`) or upgrade to a version with Node 22 binaries. |
 | `prisma_client_not_generated` | Add `"postinstall": "prisma generate"` (or prefix the build with `prisma generate &&`), keep `prisma` in dependencies; for engine errors add `binaryTargets = ["native", "debian-openssl-3.0.x"]`. |
-| `missing_build_script` | Add a `build` script, or set `buildCommand`/`outputDir`; for plain HTML set `kind = "static"` and `buildCommand = ""`. |
+| `missing_build_script` | Add a `build` script, or set `build_command`/`output_dir`; for plain HTML set `kind = "static"` and omit `build_command`. Explicit empty commands are invalid. |
 
 ## Frontend builds
 
@@ -162,10 +162,16 @@ A failed migration stops the release; the previous release keeps serving.
 | `nothing_to_deploy`, `empty_source` | upload/plan | Deploy the folder that contains the manifest (`package.json`, `requirements.txt`, `go.mod`, `Dockerfile`, `index.html`); check the path and `.gitignore`. |
 | `source_too_large`, `too_many_files` | upload | Upload limit is 300 MB (remote `files` 2 MB). Exclude `node_modules`, build output and large assets via `.gitignore`/`.rivtorignore`. |
 | `invalid_git_url` | upload | Use a public `https://github.com/<user>/<repo>` URL, or deploy a local folder. |
+| `github_not_connected`, `github_authorization_expired` | auth | A human reconnects GitHub from the dashboard; MCP cannot change GitHub authorization. |
+| `github_installation_not_accessible`, `github_installation_suspended` | auth | A human selects/resumes the correct GitHub App installation and retries. |
+| `github_repository_not_in_installation`, `github_repo_access_removed` | auth | Grant the selected installation access to the repository or choose the correct authorized repository. |
+| `github_connected_source_not_found` | auth | A project owner first connects and deploys the GitHub source from the dashboard. |
+| `github_source_changed` | auth | The project's human-controlled source changed while this request was queued/running. Review the current source before retrying; agents never overwrite it. |
+| `invalid_root_directory`, `root_directory_not_found` | plan | Use an existing relative repository path such as `apps/web`; absolute, parent and escaping symlink paths are rejected. |
 | `verification_failed` | release | Candidate blocked; previous release still serving. Fix `verification.issues`, deploy again. |
-| `provision_failed`, `interrupted`, `engine_unavailable` | provision/release | Usually transient: deploy again once; if it persists, contact support@rivtor.com. |
+| `provision_failed`, `interrupted`, `engine_unavailable` | provision/release | Usually transient: deploy again once; if it persists, contact official@rivtor.com. |
 | `wait_timeout` | return | Still deploying; poll `status`. |
-| `blocked_by_abuse_scan`, `project_suspended`, `account_suspended` | upload/auth | Stop. The user contacts abuse@rivtor.com / support@rivtor.com. |
+| `blocked_by_abuse_scan`, `project_suspended`, `account_suspended` | upload/auth | Stop. The user contacts official@rivtor.com / official@rivtor.com. |
 | `project_limit`, `service_limit`, `domain_limit` | limits | Plan limit. Tell the user; `error.upgrade.url` / `upgrade` tool if they want to upgrade. |
 | `always_on_not_included`, `teammates_not_included`, `journey_limit`, `watch_plan_required` | limits | Feature not in the plan. Same: inform, upgrade only on request. |
 | `verification_required` | domain | Account verification needed for custom domains on Free; the user verifies in dashboard settings. |

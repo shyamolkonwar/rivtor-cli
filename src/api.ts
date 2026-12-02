@@ -99,6 +99,9 @@ export interface ApiClientOptions {
   token: string | null;
   fetch?: FetchLike;
   userAgent?: string;
+  /** Extra attempts when the API is briefly unavailable (a release restarts it). Default 5. */
+  retries?: number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 interface RequestOptions {
@@ -124,7 +127,11 @@ export class ApiClient {
     this.token = opts.token;
     this.fetchImpl = opts.fetch ?? ((input, init) => fetch(input, init));
     this.userAgent = opts.userAgent ?? "rivtor-cli";
+    this.retries = opts.retries ?? 5;
+    this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   }
+  private readonly retries: number;
+  private readonly sleep: (ms: number) => Promise<void>;
 
   get loggedIn(): boolean {
     return Boolean(this.token);
@@ -150,11 +157,31 @@ export class ApiClient {
       body = JSON.stringify(opts.json);
     }
 
-    let res: Response;
-    try {
-      res = await this.fetchImpl(this.buildUrl(path, opts.query), { method, headers, body, signal: opts.signal });
-    } catch (err) {
-      if ((err as Error)?.name === "AbortError") throw err;
+    // A Rivtor release restarts the API for a few seconds (502/503 from the edge). Retry those, and
+    // refused connections, with backoff. A POST is retried only when it cannot have reached the API
+    // (502/503/refused), never after a 504 that may have been processed.
+    const idempotent = method === "GET" || method === "HEAD" || method === "PUT" || method === "DELETE";
+    let res: Response | undefined;
+    let lastErr: unknown = null;
+    for (let attempt = 0; ; attempt++) {
+      res = undefined;
+      lastErr = null;
+      try {
+        res = await this.fetchImpl(this.buildUrl(path, opts.query), { method, headers, body, signal: opts.signal });
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") throw err;
+        lastErr = err;
+      }
+      const code = (lastErr as Error & { cause?: { code?: string } } | null)?.cause?.code;
+      const transient = res
+        ? res.status === 502 || res.status === 503 || (idempotent && res.status === 504)
+        : code === "ECONNREFUSED" || (idempotent && (code === "ECONNRESET" || code === "ETIMEDOUT"));
+      if (!transient || attempt >= this.retries || opts.signal?.aborted) break;
+      if (res) await res.text().catch(() => "");
+      await this.sleep(Math.min(8000, 1000 * 2 ** attempt));
+    }
+    if (!res) {
+      const err = lastErr;
       const reason = (err as Error & { cause?: { code?: string; message?: string } })?.cause?.code
         ?? (err as Error)?.message ?? String(err);
       throw new RivtorApiError(0, {
@@ -338,7 +365,7 @@ export class ApiClient {
     return this.request("GET", `/v1/projects/${enc(slug)}/audit`, { query: { limit } });
   }
 
-  checkout(input: { plan: string; interval?: string; provider?: string; currency?: string }): Promise<Record<string, unknown>> {
+  checkout(input: { plan: string; interval?: string; seats?: number }): Promise<Record<string, unknown>> {
     return this.request("POST", "/v1/billing/checkout", { json: input, stage: "limits" });
   }
 }

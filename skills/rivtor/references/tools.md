@@ -60,15 +60,24 @@ Detect, build, provision data, wire env, verify and release. Returns a `DeployRe
 | `path` | local | Folder to deploy (absolute, or relative to the server's working directory). Respects `.gitignore` and `.rivtorignore`; `.env` files are never uploaded; only changed files upload. |
 | `project` | both | Project slug. Created if new. |
 | `git_url`, `ref` | remote | Public https git repo and optional branch/tag/commit. |
+| `repository` | remote | Request-scoped use of an existing human-authorized GitHub App repository: `{provider:"github", installation_id, repository_id, full_name}`. Live user/installation/repository access and canonical identity are reverified; this never changes the saved project source. |
+| `connected_source` | remote | `true` redeploys the existing project's human-established GitHub source. The project must already exist; this does not relink or replace its source. The requester or original linker must remain an active eligible project principal with live GitHub access. |
+| `root_dir` | remote | Safe relative directory within a Git source, such as `apps/web`. Absolute, Windows and parent paths are rejected. |
 | `starter` | remote | Starter template name, e.g. `nextjs-fastapi-postgres`. |
 | `files` | remote | `{relative/path: content}`, max 2 MB total. For agents without a filesystem only. |
-| `dry_run` | both | Return the plan only; nothing is built. |
-| `env` | both | `{KEY: value}` set before building. Values are never echoed. |
+| `dry_run` | both | Return the plan only; nothing is built or persisted. |
+| `env` | both | `{KEY: value}` set before a real build. With `dry_run`, values hypothetically resolve matching requirements for that response only; they are neither persisted nor echoed. |
 | `clean` | both | Rebuild without build and dependency caches. |
 | `verify` | both | Default true. `false` skips functional checks; the secret scan always runs. |
 | `wait` | remote | Default true. `false` returns `{status: "queued", deploymentId}`. |
 
-Remote `deploy` takes exactly one source: `git_url`, `starter` or `files`. It waits up to
+Remote `deploy` takes exactly one source: `git_url`, `repository`, `connected_source: true`,
+`starter` or `files`. `ref` and `root_dir` apply only to Git-backed sources. Private GitHub use
+requires a human to connect the GitHub App and authorize repository access in the dashboard;
+MCP cannot list repositories, change the connection, or accept PATs/tokens. A private-source dry
+run verifies access and clones for planning but does not save a source binding or deploy a release.
+On this baseline a dry run for a brand-new project can still create the empty project record; PR #49
+owns the separate general dry-run non-persistence correction. It waits up to
 15 minutes, then returns `{status: "in_progress", deploymentId}`.
 
 ### status
@@ -141,8 +150,9 @@ call again with it. (`confirm_token` is the dashboard's flow.)
 
 ### upgrade
 
-`{plan?: hobby|pro|team, interval?: month|year}`; remote also takes `currency?: usd|inr`. Returns
-a payment link for the user. Remote defaults to the next plan, yearly; local defaults to Hobby,
+`{plan?: starter|builder|pro|team, interval?: month|year}`. Returns a payment link for the user (Dodo
+Payments checkout: cards, or UPI and other local methods in the user's currency; no charge until
+the free trial ends). If the user already pays, the plan is switched in place instead. Remote defaults to the next plan, yearly; local defaults to Builder,
 monthly. Call only when the user asks.
 
 ### list_projects
@@ -205,7 +215,7 @@ Run with `npx rivtor <command>` or a global install. Most commands accept `--jso
 | `rivtor db connect [--port 54329]` | Authenticated tunnel to the project's Postgres on localhost (Node 22+). |
 | `rivtor domain add <hostname> [-s <service>]` | Attach a domain; prints the DNS record. |
 | `rivtor destroy [project] [--confirm <slug>] [--approval-token <rva_...>]` | Delete a project and all data (API keys: after the user's approval). |
-| `rivtor upgrade [hobby\|pro\|team] [--interval month\|year] [--currency usd\|inr] [--provider stripe\|razorpay] [--no-open]` | Checkout link. |
+| `rivtor upgrade [builder\|pro\|team] [--interval month\|year] [--seats n] [--no-open]` | Checkout link (or in-place plan switch when already paying). |
 | `rivtor verify [project] [--json]` | Re-check the live app. Exit `0` only for `working`. |
 | `rivtor issues [project] [--status open\|resolved\|dismissed\|all] [--severity <s>]` | List issues. |
 | `rivtor issue-resolve <id> [-p <slug>] [--dismiss]` | Resolve or dismiss one issue. |

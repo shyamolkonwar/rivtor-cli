@@ -11,7 +11,7 @@ const fails = (p: Promise<unknown>): Promise<RivtorApiError> =>
   );
 
 const client = (fetchImpl: ReturnType<typeof mockFetch>["fetch"], token: string | null = "rvt_test_token_123") =>
-  new ApiClient({ apiUrl: "https://api.example.test/", token, fetch: fetchImpl });
+  new ApiClient({ apiUrl: "https://api.example.test/", token, fetch: fetchImpl, sleep: async () => {} });
 
 describe("ApiClient", () => {
   it("sends bearer auth and parses JSON", async () => {
@@ -120,5 +120,22 @@ describe("normalizeLogs", () => {
     expect(normalizeLogs([{ id: "a", line: "x" }, { id: "b", text: "y" }]).cursor).toBe("b");
     expect(normalizeLogs({ lines: [], next: 9 }).cursor).toBe(9);
     expect(normalizeLogs("a\nb").lines.map((l) => l.message)).toEqual(["a", "b"]);
+  });
+});
+
+describe("riding out an API restart", () => {
+  it("retries a POST through 502/503 and succeeds", async () => {
+    let n = 0;
+    const m = mockFetch(() => (++n < 3 ? new Response("bad gateway", { status: n === 1 ? 502 : 503 }) : new Response(JSON.stringify({ ok: true }), { status: 200 })));
+    const api = new ApiClient({ apiUrl: "https://api.example.test", token: "rvt_t", fetch: m.fetch, sleep: async () => {} });
+    await expect(api.request("POST", "/v1/x", { json: {} })).resolves.toEqual({ ok: true });
+    expect(n).toBe(3);
+  });
+  it("never retries a POST after a 504 (it may have been processed)", async () => {
+    let n = 0;
+    const m = mockFetch(() => { n++; return new Response("timeout", { status: 504 }); });
+    const api = new ApiClient({ apiUrl: "https://api.example.test", token: "rvt_t", fetch: m.fetch, sleep: async () => {} });
+    await expect(api.request("POST", "/v1/x", { json: {} })).rejects.toBeTruthy();
+    expect(n).toBe(1);
   });
 });

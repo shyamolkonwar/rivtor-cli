@@ -43,7 +43,7 @@ which server is connected before calling:
 
 | Tool | Remote (`api.rivtor.com/mcp`) | Local (`npx -y rivtor mcp`) |
 | --- | --- | --- |
-| `deploy` source | `project` (required) + one of `git_url` (+`ref`), `starter`, `files` | `path` (folder), optional `project` |
+| `deploy` source | `project` (required) + one of public `git_url`, authorized GitHub `repository`, `connected_source: true`, `starter`, or `files`; Git sources may add `ref`/`root_dir` | `path` (folder), optional `project` |
 | `env_set` values | `set: {KEY: value}` | `vars: {KEY: value}` |
 | `db` actions | `query`, `tables`, `export_url` | `query`, `tables` |
 | DB credentials / dump | `db_connection` | `db_connection`, `db_export` (+`output`) |
@@ -74,7 +74,11 @@ Never inline a local folder into remote `files` (2 MB cap); use the local server
        `verification.issues` (blocking ones first), then deploy again.
      - `error.code: "unknown"`: read `error.logTail`, then `logs` with `deployment_id`.
    - `in_progress` / `queued` / `started`: poll `status` (or `logs` with `deployment_id`).
-4. **Redeploy the fixed code** the same way it was deployed. If only the remote server is
+4. **Redeploy the fixed code** the same way it was deployed. An explicit private `repository`
+   sent through remote MCP is request-scoped and never creates/replaces the project's saved source.
+   A remote agent may use
+   `connected_source: true` only after a human has connected and deployed that project's GitHub
+   source; it cannot browse repositories or change GitHub authorization. If only the remote server is
    connected and the code is a local folder, redeploy with `npx -y rivtor deploy <path> --json`
    (or connect the local server); never inline the folder into remote `files`.
 5. **Upgrade notes.** When a result carries `upgrade`, mention it once, briefly. It never blocks.

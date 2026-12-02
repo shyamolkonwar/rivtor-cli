@@ -83,6 +83,12 @@ export interface DetectedService {
   public: boolean; // workers are false
   contentHash: string; // sha256 of all files under rootDir (respecting ignores)
   workload?: WorkloadConfig;
+  /** true when build_command came from deploy.toml (railpack then runs it instead of its default) */
+  buildCommandFromConfig?: boolean;
+  /** Builder env detection needs (RAILPACK_JDK_VERSION from a Gradle toolchain …). User env overrides it. */
+  buildEnv?: Record<string, string>;
+  /** "root": build from the repo root (the app imports workspace packages that live outside rootDir). */
+  buildContext?: "root";
 }
 
 export interface Assumption {
@@ -95,6 +101,8 @@ export interface MissingSecret {
   name: string;
   service: string;
   usedIn: string[]; // ["api/payments.py:3"]
+  /** The code raises without it (KeyError, fetch_env!, `if (!X) throw`, `${X:?}`). Only these stop a deploy. */
+  required?: boolean;
 }
 
 /** Output of detect + plan. Returned by `deploy` with dry_run, and stored in deployments.plan. */
@@ -106,10 +114,12 @@ export interface DeployPlan {
   env: Array<{
     service: string;
     key: string;
-    source: "wired" | "data" | "user";
+    source: "wired" | "data" | "user" | "example";
     valuePreview: string;
   }>;
   missingSecrets: MissingSecret[];
+  /** Framework signing secrets the code reads and nobody set: Rivtor generates each once and keeps it. */
+  generatedSecrets?: Array<{ service: string; key: string }>;
   assumptions: Assumption[];
   warnings: string[];
   /** deploy.toml [verify] settings, carried to the verifier */
@@ -191,6 +201,7 @@ export interface AgentError {
   file?: string; // "api/payments.py:3"
   fix: string;
   retryable: boolean;
+  retryAfterSeconds?: number; // 429s: also sent as the Retry-After header
   missing?: MissingSecret[]; // for needs_input
   approval?: ApprovalRequest; // for needs_approval
   upgrade?: UpgradeHint; // when the fix is a plan upgrade
@@ -201,7 +212,7 @@ export interface AgentError {
 export interface UpgradeHint {
   trigger: string;
   message: string; // one short sentence, shown once per session
-  plan: "hobby" | "pro" | "team";
+  plan: "starter" | "hobby" | "pro" | "team";
   url: string; // payment link
 }
 
@@ -244,6 +255,11 @@ export interface DeployResult {
   error?: AgentError;
   upgrade?: UpgradeHint;
   notes?: string[];
+  sourceBinding?: {
+    state: "not_requested" | "pending" | "saved" | "concurrent_change" | "save_failed" | "cancelled";
+    code?: string;
+    fix?: string;
+  };
   verification?: VerificationReport;
   verificationSkipped?: boolean;
   /**
