@@ -33,8 +33,9 @@ Documentation: https://rivtor.com/docs/mcp and https://rivtor.com/docs/tools
 
 Rivtor's privacy policy: <https://rivtor.com/privacy>. It covers what data Rivtor collects
 (account details, the source code and environment variables you deploy, logs and usage), how it is
-used and stored (apps and databases run in India, behind Cloudflare; secrets are encrypted), which
-third parties process it, how long it is kept, and how to contact us. The plugin itself collects
+used and stored, which third parties process it, how long it is kept, and how to contact us.
+Container apps and managed databases run in Germany (EU), while account and billing records are
+stored in India. The plugin itself collects
 nothing: it only connects Claude Code to Rivtor's MCP server after you sign in.
 
 ## Support

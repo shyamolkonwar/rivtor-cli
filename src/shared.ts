@@ -202,6 +202,7 @@ export interface AgentError {
   fix: string;
   retryable: boolean;
   retryAfterSeconds?: number; // 429s: also sent as the Retry-After header
+  healthStatus?: number; // HTTP status returned by the application's readiness probe
   missing?: MissingSecret[]; // for needs_input
   approval?: ApprovalRequest; // for needs_approval
   upgrade?: UpgradeHint; // when the fix is a plan upgrade

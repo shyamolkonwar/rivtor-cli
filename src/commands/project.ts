@@ -1,11 +1,11 @@
-import type { VerifySummary, ServiceStatus } from "../shared.js";
+import type { AgentError, VerifySummary, ServiceStatus } from "../shared.js";
 import type { Command } from "commander";
 import { spawn } from "node:child_process";
 import pc from "picocolors";
-import { normalizeLogs } from "../api.js";
+import { describeCheckout, normalizeLogs, planChangeAwaitsPayment } from "../api.js";
 import { EXIT } from "../constants.js";
 import { CliError, action, getClient, printJson, projectSlug } from "../context.js";
-import { formatBytes, formatServices, statusColor, table, url } from "../output.js";
+import { exitCodeFor, formatAgentError, formatBytes, formatServices, statusColor, table, url } from "../output.js";
 import { formatVerificationSummary } from "../verification.js";
 import { ask } from "../prompt.js";
 
@@ -124,9 +124,19 @@ export function registerProject(program: Command): void {
       action(async (releaseId: string | undefined, opts: { project?: string; json?: boolean }) => {
         const slug = await projectSlug(opts.project);
         const res = await (await getClient()).rollback(slug, releaseId);
-        if (opts.json) return printJson(res);
-        process.stdout.write(`${pc.green("✓")} Rolled back ${pc.bold(slug)}${releaseId ? ` to ${releaseId}` : ""}\n`);
+        // The API answers 200 with a DeployResult: a rollback that did not happen has status "failed" and an error.
         const o = (res ?? {}) as Record<string, unknown>;
+        const status = typeof o.status === "string" ? o.status : "live";
+        if (opts.json) {
+          printJson(res);
+          return exitCodeFor(status);
+        }
+        if (status !== "live") {
+          process.stdout.write(`${pc.red("✗ Rollback failed")}  ${pc.bold(slug)}${releaseId ? ` to ${releaseId}` : ""}\n`);
+          if (o.error && typeof o.error === "object") process.stdout.write(formatAgentError(o.error as AgentError) + "\n");
+          return exitCodeFor(status);
+        }
+        process.stdout.write(`${pc.green("✓")} Rolled back ${pc.bold(slug)}${releaseId ? ` to ${releaseId}` : ""}\n`);
         if (o.urls && typeof o.urls === "object") for (const [n, u] of Object.entries(o.urls as Record<string, string>)) process.stdout.write(`  ${pc.bold(n)}  ${url(u)}\n`);
       }),
     );
@@ -207,15 +217,23 @@ export function registerProject(program: Command): void {
         if (!["month", "year"].includes(opts.interval)) throw new CliError(`--interval must be "month" or "year".`);
         const seats = opts.seats === undefined ? undefined : Number(opts.seats);
         if (seats !== undefined && (!Number.isInteger(seats) || seats < 1)) throw new CliError("--seats must be a whole number.");
-        const res = await (await getClient()).checkout({ plan, interval: opts.interval, ...(seats ? { seats } : {}) });
+        const label = plan === "hobby" ? "builder" : plan;
+        const res = describeCheckout(await (await getClient()).checkout({ plan, interval: opts.interval, ...(seats ? { seats } : {}) }), label);
         if (opts.json) return printJson(res);
         const link = str(res.url);
         if (!link) throw new CliError("The API did not return a checkout URL.");
-        if (res.kind === "update") {
-          process.stdout.write(`${pc.green("✓")} ${str(res.message) || `Switched to ${plan}.`}\n`);
+        if (planChangeAwaitsPayment(res)) {
+          // An existing subscription: the change is applied only once this payment page is paid.
+          process.stdout.write(`Pay to switch to ${pc.bold(label)}: ${url(link)}\n`);
+          process.stdout.write(`${pc.yellow("!")} ${str(res.message)}\n`);
+          if (opts.open && process.stdout.isTTY) openInBrowser(link);
           return;
         }
-        process.stdout.write(`Upgrade to ${pc.bold(plan)}: ${url(link)}\n`);
+        if (res.kind === "update") {
+          process.stdout.write(`${pc.green("✓")} ${str(res.message) || `Switched to ${label}.`}\n`);
+          return;
+        }
+        process.stdout.write(`Upgrade to ${pc.bold(label)}: ${url(link)}\n`);
         if (str(res.message)) process.stdout.write(`${pc.dim(str(res.message))}\n`);
         if (opts.open && process.stdout.isTTY) openInBrowser(link);
       }),

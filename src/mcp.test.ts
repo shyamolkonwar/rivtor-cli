@@ -136,6 +136,35 @@ describe("MCP server", () => {
     expect(calls[1].url).toBe("https://api.test/v1/projects/shop?confirm=ct_1");
   });
 
+  it("rollback sets isError when the API answers 200 with status failed", async () => {
+    const failed = { status: "failed", project: "shop", deploymentId: "d1", error: { status: "failed", stage: "rollback", code: "release_not_found", cause: "No previous release", fix: "Deploy first", retryable: false } };
+    const bad = await connect(() => json(failed));
+    const res = await bad.client.callTool({ name: "rollback", arguments: { project: "shop" } });
+    expect(res.isError).toBe(true);
+    expect(JSON.parse(text(res))).toMatchObject({ status: "failed", error: { cause: "No previous release" } });
+    const good = await connect(() => json({ status: "live", project: "shop", deploymentId: "d2", urls: {} }));
+    expect((await good.client.callTool({ name: "rollback", arguments: { project: "shop" } })).isError).toBeFalsy();
+  });
+
+  it("upgrade does not report a switch while a payment link is pending", async () => {
+    const pending = await connect(() => json({ kind: "update", plan: "pro", url: "https://checkout.dodopayments.com/pay/abc", message: "Switched to Pro. Any difference is charged to your saved payment method." }));
+    const res = JSON.parse(text(await pending.client.callTool({ name: "upgrade", arguments: { plan: "pro" } })));
+    expect(res).toMatchObject({ kind: "update", url: "https://checkout.dodopayments.com/pay/abc", applied: false });
+    expect(res.message).toMatch(/only after the payment/);
+    expect(res.message).not.toMatch(/^Switched/);
+    const done = { kind: "update", plan: "starter", url: "https://rivtor.com/dashboard/billing?status=updated", message: "Switched to Starter." };
+    const applied = await connect(() => json(done));
+    expect(JSON.parse(text(await applied.client.callTool({ name: "upgrade", arguments: { plan: "starter" } })))).toEqual(done);
+  });
+
+  it("upgrade relays the API's agent error (existing subscriptions change in the dashboard)", async () => {
+    const error = { status: "failed", stage: "limits", code: "confirmation_required", cause: "Changing an existing subscription needs a signed-in person.", fix: "Open https://rivtor.com/dashboard/billing and change the plan there.", retryable: false };
+    const { client } = await connect(() => json(error, 409));
+    const res = await client.callTool({ name: "upgrade", arguments: { plan: "pro" } });
+    expect(res.isError).toBe(true);
+    expect(JSON.parse(text(res))).toEqual(error);
+  });
+
   it("passes API AgentErrors through", async () => {
     const agentError = { status: "failed", stage: "domain", code: "domain_limit", cause: "Free plan allows 1 custom domain", fix: "Upgrade, then call domain_add again", retryable: false };
     const { client } = await connect(() => json(agentError, 402));

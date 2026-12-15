@@ -1,6 +1,6 @@
 {
   "name": "rivtor",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "mcpName": "com.rivtor/rivtor",
   "description": "Deploy any app with one call. CLI + MCP server for Rivtor.",
   "keywords": [
@@ -35,7 +35,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && chmod +x dist/bin.js",
+    "build": "tsc -p tsconfig.json && node -e \"require('node:fs').chmodSync('dist/bin.js', 0o755)\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },

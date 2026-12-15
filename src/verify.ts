@@ -139,7 +139,8 @@ export const VERIFY_LIMITS = {
   requestsPerSecond: 4,
   requestTimeoutMs: 8_000,
   maxRedirects: 5,
-  maxBodyBytes: 2 * 1024 * 1024,
+  // Next.js docs/search chunks pass 2 MB (documenso docs); anything larger still fails closed.
+  maxBodyBytes: 8 * 1024 * 1024,
   userAgent: "rivtor-verify/1.0 (+https://rivtor.com/docs/verify)",
 } as const;
 

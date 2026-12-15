@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { type ApiClient, RivtorApiError } from "./api.js";
+import { type ApiClient, RivtorApiError, describeCheckout } from "./api.js";
 import { TOKENS_URL } from "./constants.js";
 import { runDeploy } from "./deploy.js";
 import { ProjectConfigError, SLUG_RE, resolveProject } from "./project.js";
@@ -356,7 +356,9 @@ export function createMcpServer(deps: McpDeps): McpServer {
     },
     wrap("rollback", async (args: { project?: string; release_id?: string }) => {
       const client = await deps.getClient();
-      return ok(await client.rollback(await slugFor(args.project), args.release_id));
+      const res = await client.rollback(await slugFor(args.project), args.release_id);
+      // HTTP 200 with status "failed" means the rollback did not happen.
+      return { ...ok(res), isError: (res as { status?: unknown } | undefined)?.status === "failed" };
     }),
   );
 
@@ -491,7 +493,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
     "upgrade",
     {
       title: "Upgrade plan",
-      description: "Create a checkout link for upgrading the user's Rivtor plan (starter, builder, pro or team; \"hobby\" is the old name of builder). No charge is made by this tool; payment is completed in the browser.",
+      description: "Create a checkout link for upgrading the user's Rivtor plan (starter, builder, pro or team; \"hobby\" is the old name of builder). No charge is made by this tool; payment is completed in the browser, and the plan changes only after that payment succeeds (`applied: false` with a payment `url`).",
       inputSchema: {
         plan: z.enum(["starter", "builder", "hobby", "pro", "team"]).optional().describe("Default builder."),
         interval: z.enum(["month", "year"]).optional().describe("Default month."),
@@ -500,7 +502,9 @@ export function createMcpServer(deps: McpDeps): McpServer {
     },
     wrap("limits", async (args: { plan?: string; interval?: string }) => {
       const client = await deps.getClient();
-      return ok(await client.checkout({ plan: args.plan === "builder" || !args.plan ? "hobby" : args.plan, interval: args.interval ?? "month" }));
+      const res = await client.checkout({ plan: args.plan === "builder" || !args.plan ? "hobby" : args.plan, interval: args.interval ?? "month" });
+      // An existing subscription changes only after the returned payment page is paid.
+      return ok(describeCheckout(res, args.plan === "hobby" || !args.plan ? "builder" : args.plan));
     }),
   );
 

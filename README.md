@@ -97,6 +97,7 @@ Report pages and screenshots require sign-in and project membership. Sharing a r
 | `rivtor db url`                                                                                   | Get a temporary connection string (valid for 1 hour)              |
 | `rivtor db connect [--port 54329]`                                                                | Authenticated tunnel to the project's Postgres on localhost       |
 | `rivtor db export -o backup.dump`                                                                 | Download a `pg_dump` in custom format                             |
+| `rivtor db import data.dump`                                                                      | Replace project data with a `pg_dump -Fc` archive                |
 | `rivtor domain add <hostname> [--service]`                                                        | Attach a custom domain and print the DNS record to create         |
 | `rivtor destroy [project] [--approval-token <rva_...>]`                                           | Delete a project and all its data (API keys: after your approval) |
 | `rivtor upgrade [builder\|pro\|team] [--interval month\|year]`                                      | Open a checkout link                                              |

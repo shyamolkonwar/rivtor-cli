@@ -1,7 +1,12 @@
 import type { Command } from "commander";
-import { resolve } from "node:path";
+import { openAsBlob } from "node:fs";
+import { open, stat } from "node:fs/promises";
+import { basename, resolve } from "node:path";
 import pc from "picocolors";
+import { RivtorApiError } from "../api.js";
 import { CliError, action, cliVersion, getClient, printJson, projectSlug } from "../context.js";
+import { EXIT } from "../constants.js";
+import { ask } from "../prompt.js";
 import { downloadTo } from "../mcp.js";
 import { formatBytes, table } from "../output.js";
 import { DEFAULT_DB_PORT, localConnectionString, startDbTunnel, webSocketAvailable } from "../tunnel.js";
@@ -113,8 +118,84 @@ export function registerDb(program: Command): void {
         const res = (await (await getClient()).dbRestore(slug, { snapshotId: opts.snapshot, timestamp: opts.at, approvalToken: opts.approvalToken })) as Record<string, unknown>;
         if (opts.json) return printJson(res);
         const snap = (res.restored ?? {}) as Record<string, unknown>;
-        process.stdout.write(`${pc.green("✓")} Restored ${pc.bold(slug)} to snapshot ${pc.bold(String(snap.id))} ${pc.dim(`(${String(snap.takenAt)})`)}\n`);
+        // `completed`: a standby has the restore. Anything else (pending_replication, unconfirmed) is applied but not yet durable.
+        const mark = res.status && res.status !== "completed" ? pc.yellow("!") : pc.green("✓");
+        const suffix = res.status && res.status !== "completed" ? " (applied; replication not confirmed yet)" : "";
+        process.stdout.write(`${mark} Restored ${pc.bold(slug)} to snapshot ${pc.bold(String(snap.id))} ${pc.dim(`(${String(snap.takenAt)})`)}${suffix}\n`);
         if (res.note) process.stdout.write(pc.dim(`  ${String(res.note)}\n`));
+      }),
+    );
+
+  db
+    .command("import")
+    .description("Replace the project database with a pg_dump custom archive")
+    .argument("[file]", "a pg_dump file in custom format (pg_dump -Fc)")
+    .option("-p, --project <slug>", "project slug")
+    .option("--resume <id>", "finish an earlier upload (its import id) instead of uploading again")
+    .option("--approval-token <token>", "code shown on the approval page")
+    .option("--json", "print JSON")
+    .option("--acknowledge-no-undo", "confirm irreversible import on a plan without backups")
+    .action(
+      action(async (file: string | undefined, opts: { project?: string; resume?: string; approvalToken?: string; acknowledgeNoUndo?: boolean; json?: boolean }) => {
+        const slug = await projectSlug(opts.project);
+        const client = await getClient();
+        const say = (line: string) => {
+          if (!opts.json) process.stderr.write(line + "\n");
+        };
+        let id = opts.resume;
+        let approvalUrl: string | undefined;
+        if (!id) {
+          if (!file) throw new CliError("Pass the dump file: rivtor db import data.dump");
+          const path = resolve(file);
+          const info = await stat(path).catch(() => null);
+          if (!info?.isFile()) throw new CliError(`No file at ${path}.`);
+          const kind = await localDumpKind(path);
+          if (kind !== "dump")
+            throw new CliError(
+              `${basename(path)} is ${kind === "sql" ? "a plain SQL file" : "not a pg_dump custom archive"}. Make one Rivtor can load with:\n  pg_dump -Fc --no-owner --no-acl <your-database-url> -f data.dump`,
+            );
+          say(pc.dim(`Uploading ${basename(path)} (${formatBytes(info.size)})…`));
+          try {
+            await client.dbImportUpload(slug, await openAsBlob(path), basename(path));
+            throw new CliError("The API did not ask for approval; nothing was imported.");
+          } catch (err) {
+            if (!(err instanceof RivtorApiError) || err.agentError.status !== "needs_approval") throw err;
+            const details = err.agentError.approval?.details as { import?: { id?: string } } | undefined;
+            id = details?.import?.id;
+            approvalUrl = err.agentError.approval?.url;
+            if (!id) throw err;
+          }
+        }
+        let token = opts.approvalToken;
+        if (!token) {
+          if (!process.stdin.isTTY || opts.json) {
+            if (opts.json) return printJson({ project: slug, import: { id, status: "pending_approval" }, approvalUrl });
+            throw new CliError(
+              `Approve the import${approvalUrl ? ` at ${approvalUrl}` : ""}, then run:\n  rivtor db import -p ${slug} --resume ${id} --approval-token <code>`,
+            );
+          }
+          say("");
+          say(`${pc.yellow("!")} This replaces everything in ${pc.bold(slug)}'s database. Review the undo terms on the approval page.`);
+          if (approvalUrl) say(`  1. Open ${pc.underline(approvalUrl)} and click Approve.`);
+          token = await ask("  2. Paste the code it shows: ");
+          if (!token) throw new CliError(`Nothing imported. Finish later with: rivtor db import -p ${slug} --resume ${id} --approval-token <code>`);
+        }
+        let res = ((await client.dbImportApply(slug, id!, token, opts.acknowledgeNoUndo)) as { import: ImportView }).import;
+        say(pc.dim("Importing… (this can take a few minutes for a big file)"));
+        for (let i = 0; res.status === "running" || res.status === "pending_approval"; i++) {
+          if (res.status === "pending_approval") throw new CliError("That code did not match this upload. Approve it again and paste the new code.");
+          await new Promise((r) => setTimeout(r, Math.min(2000 + i * 500, 10_000)));
+          res = ((await client.dbImportStatus(slug, id!)) as { import: ImportView }).import;
+        }
+        if (opts.json) {
+          printJson({ project: slug, import: res });
+          return res.status === "done" ? EXIT.OK : EXIT.FAILED;
+        }
+        if (res.status === "needs_reconciliation") throw new CliError(res.error ?? "The import needs operator reconciliation. Do not retry.");
+        if (res.status === "failed") throw new CliError(`Import failed: ${res.error ?? "unknown error"}`);
+        process.stdout.write(`${pc.green("✓")} Imported into ${pc.bold(slug)} ${pc.dim(`(${formatBytes(res.bytes)})`)}\n`);
+        if (res.undoSnapshotId) process.stdout.write(pc.dim(`  undo with: rivtor db restore -p ${slug} --snapshot ${res.undoSnapshotId}\n`));
+        if (res.restarted === false) process.stdout.write(pc.yellow(`  ! Your app did not restart. Run rivtor deploy to restart it.\n`));
       }),
     );
 
@@ -159,4 +240,28 @@ export function registerDb(program: Command): void {
         });
       }),
     );
+}
+
+interface ImportView {
+  id: string;
+  status: "pending_approval" | "running" | "done" | "failed" | "needs_reconciliation";
+  bytes: number;
+  undoSnapshotId?: string | null;
+  restarted?: boolean;
+  error?: string;
+}
+
+/** Checks the pg_dump custom archive signature before upload. */
+export async function localDumpKind(path: string): Promise<"dump" | "sql" | "other"> {
+  const fh = await open(path, "r");
+  try {
+    const buf = Buffer.alloc(4096);
+    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+    const head = buf.subarray(0, bytesRead);
+    if (head.subarray(0, 5).toString("latin1") === "PGDMP") return "dump";
+    if (/^(--|SET |CREATE |BEGIN|\\connect|SELECT )/m.test(head.toString("utf8"))) return "sql";
+    return "other";
+  } finally {
+    await fh.close();
+  }
 }
