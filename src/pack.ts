@@ -1,10 +1,12 @@
-import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat } from "node:fs/promises";
-import { constants as fsConstants, createReadStream, openAsBlob } from "node:fs";
+import { copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, rm, stat } from "node:fs/promises";
+import { constants as fsConstants, createReadStream, createWriteStream, openAsBlob } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, posix, relative, resolve, sep } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { createGzip } from "node:zlib";
 import ignore, { type Ignore } from "ignore";
-import { create as tarCreate } from "tar";
+import { pack as createTar } from "tar-stream";
 import { MAX_UPLOAD_BYTES } from "./constants.js";
 
 /** Never uploaded (unless a .gitignore explicitly re-includes a build output with `!`). */
@@ -171,6 +173,54 @@ function formatMb(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+/** Writes each selected path as a literal tar entry, without importing archives. */
+async function writeArchive(root: string, names: string[], file: string): Promise<void> {
+  const archive = createTar();
+  const output = pipeline(archive, createGzip(), createWriteStream(file, { flags: "wx" }));
+  const hardlinks = new Map<string, string>();
+  const writeLink = (header: Parameters<typeof archive.entry>[0]) => new Promise<void>((resolveLink, rejectLink) => {
+    archive.entry(header, Buffer.alloc(0), (err) => err ? rejectLink(err) : resolveLink()).once("error", rejectLink);
+  });
+  const entries = (async () => {
+    for (const name of names) {
+      const path = join(root, ...name.split("/"));
+      const st = await lstat(path);
+      const header = { name, mode: ((st.mode & 0o7777) | 0o600) & ~0o022, mtime: st.mtime };
+      if (st.isSymbolicLink()) {
+        const target = await readlink(path);
+        await writeLink({ ...header, type: "symlink", linkname: target.split(sep).join("/") });
+        continue;
+      }
+      if (!st.isFile()) throw new PackError("file_changed", `${name} is no longer a regular file.`, "Wait for file changes to finish, then retry.");
+      const handle = await open(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+      try {
+        const opened = await handle.stat();
+        if (!opened.isFile() || opened.dev !== st.dev || opened.ino !== st.ino) {
+          throw new PackError("file_changed", `${name} changed while packaging.`, "Wait for file changes to finish, then retry.");
+        }
+        const key = opened.nlink > 1 && opened.ino !== 0 ? `${opened.dev}:${opened.ino}` : undefined;
+        const previous = key && hardlinks.get(key);
+        if (previous) {
+          await writeLink({ ...header, type: "link", linkname: previous });
+        } else {
+          await pipeline(handle.createReadStream({ autoClose: false }), archive.entry({ ...header, size: opened.size, type: "file" }));
+          if (key) hardlinks.set(key, name);
+        }
+      } finally {
+        await handle.close();
+      }
+    }
+    archive.finalize();
+  })();
+  try {
+    await Promise.all([entries, output]);
+  } catch (err) {
+    archive.destroy();
+    await Promise.allSettled([entries, output]);
+    throw err;
+  }
+}
+
 /** Packs a folder into a gzipped tarball in a temp dir. Caller must call `cleanup()`. */
 export async function packDir(rootDir: string, opts: PackOptions = {}): Promise<PackResult> {
   const root = resolve(rootDir);
@@ -183,8 +233,8 @@ export async function packDir(rootDir: string, opts: PackOptions = {}): Promise<
   const sizes: Array<[string, number]> = [];
   let rawBytes = 0;
   for (const f of files) {
-    const st = await stat(join(root, ...f.split("/"))).catch(() => null);
-    const size = st?.size ?? 0;
+    const st = await lstat(join(root, ...f.split("/"))).catch(() => null);
+    const size = st?.isFile() ? st.size : 0;
     sizes.push([f, size]);
     rawBytes += size;
   }
@@ -193,7 +243,7 @@ export async function packDir(rootDir: string, opts: PackOptions = {}): Promise<
   const file = join(tmp, "source.tar.gz");
   const cleanup = () => rm(tmp, { recursive: true, force: true });
   try {
-    await tarCreate({ gzip: true, cwd: root, file, portable: true, noDirRecurse: true }, files);
+    await writeArchive(root, files, file);
     const bytes = (await stat(file)).size;
     if (bytes > maxBytes) {
       const biggest = sizes
@@ -321,7 +371,7 @@ export async function packBlobs(rootDir: string, manifest: UploadManifest, missi
       names.push(f.sha256);
     }
     const file = join(tmp, "blobs.tar.gz");
-    await tarCreate({ gzip: true, cwd: stage, file, portable: true, noDirRecurse: true }, names.length ? names : []);
+    await writeArchive(stage, names, file);
     const bytes = (await stat(file)).size;
     if (bytes > maxBytes) {
       throw new PackError(

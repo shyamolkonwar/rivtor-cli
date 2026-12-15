@@ -48,6 +48,8 @@ the runtime version or the build env changes. Use `--clean` if a cached dependen
 What gets uploaded:
 
 - Files are packed according to your `.gitignore` files (nested ones too) and an optional `.rivtorignore`.
+- The CLI streams a tar.gz for full uploads and changed files. It writes project filenames as
+  literal archive entries and stores symbolic links as links without reading their targets.
 - `node_modules`, `.git`, build outputs (`dist`, `build`, `out`, `.next`, ...), virtualenvs and caches are skipped.
 - **`.env` files are never uploaded**, even if your `.gitignore` allows them. Only `.env.example`, `.env.sample` and `.env.template` are uploaded, so Rivtor can see which variable names your app expects. To send secret values, use `--env-file` or `rivtor env set`.
 - The upload limit is 300 MB compressed (for a redeploy: the changed files only).

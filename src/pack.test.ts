@@ -1,8 +1,8 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PackError, isAlwaysExcluded, listFiles, packDir } from "./pack.js";
-import { makeTree, tarEntries } from "./test/helpers.js";
+import { PackError, isAlwaysExcluded, listFiles, manifestDir, packBlobs, packDir } from "./pack.js";
+import { makeTree, readTar, tarEntries } from "./test/helpers.js";
 
 describe("isAlwaysExcluded", () => {
   it("excludes every .env* except documented examples", () => {
@@ -112,6 +112,41 @@ describe("packDir", () => {
     expect(err.fix).toMatch(/\.gitignore/);
   });
 
+  it("writes literal filenames, long Unicode paths, empty files and streamed file contents", async () => {
+    const longName = `src/${"é".repeat(75)}.txt`;
+    const root = await makeTree({ "@notes.txt": "notes", [longName]: "unicode", "empty.txt": "" });
+    const large = Buffer.alloc(512 * 1024, 0xa5);
+    await writeFile(join(root, "large.bin"), large);
+    const pack = await packDir(root);
+    try {
+      const entries = await readTar(await readFile(pack.file));
+      const bodies = new Map(entries.map(({ header, body }) => [header.name, body]));
+      expect([...bodies.keys()].sort()).toEqual(["@notes.txt", "empty.txt", "large.bin", longName]);
+      expect(bodies.get("@notes.txt")).toEqual(Buffer.from("notes"));
+      expect(bodies.get(longName)).toEqual(Buffer.from("unicode"));
+      expect(bodies.get("empty.txt")).toHaveLength(0);
+      expect(bodies.get("large.bin")?.equals(large)).toBe(true);
+    } finally {
+      await pack.cleanup();
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("preserves executable modes and stores links without following their targets", async () => {
+    const root = await makeTree({ "a.sh": "#!/bin/sh\n" });
+    await chmod(join(root, "a.sh"), 0o775);
+    await link(join(root, "a.sh"), join(root, "b.sh"));
+    await symlink("missing.txt", join(root, "c-link"));
+    const pack = await packDir(root);
+    try {
+      const [file, hardlink, symbolic] = await readTar(await readFile(pack.file));
+      expect(file.header).toMatchObject({ name: "a.sh", type: "file", mode: 0o755 });
+      expect(hardlink.header).toMatchObject({ name: "b.sh", type: "link", linkname: "a.sh", size: 0 });
+      expect(symbolic.header).toMatchObject({ name: "c-link", type: "symlink", linkname: "missing.txt", size: 0 });
+    } finally {
+      await pack.cleanup();
+    }
+  });
+
   it("rejects empty projects", async () => {
     const root = await makeTree({ ".env": "A=1", "node_modules/a.js": "x" });
     await expect(packDir(root)).rejects.toMatchObject({ code: "empty_project" });
@@ -122,5 +157,31 @@ describe("packDir", () => {
     const pack = await packDir(root);
     await pack.cleanup();
     await expect(readFile(pack.file)).rejects.toThrow();
+  });
+});
+
+describe("packBlobs", () => {
+  it("writes requested content once under its hash and can return an empty archive", async () => {
+    const root = await makeTree({ "a.txt": "changed", "b.txt": "changed", "c.txt": "cached" });
+    const { manifest } = await manifestDir(root);
+    const hash = manifest.files[0].sha256;
+    const pack = await packBlobs(root, manifest, [hash]);
+    const empty = await packBlobs(root, manifest, []);
+    try {
+      const [entry] = await readTar(await readFile(pack.file));
+      expect(pack.count).toBe(1);
+      expect(entry.header.name).toBe(hash);
+      expect(entry.body).toEqual(Buffer.from("changed"));
+      expect(await tarEntries(await readFile(empty.file))).toEqual([]);
+    } finally {
+      await Promise.all([pack.cleanup(), empty.cleanup()]);
+    }
+  });
+
+  it("rejects files changed since their manifest was generated", async () => {
+    const root = await makeTree({ "a.txt": "initial" });
+    const { manifest } = await manifestDir(root);
+    await writeFile(join(root, "a.txt"), "updated");
+    await expect(packBlobs(root, manifest, [manifest.files[0].sha256])).rejects.toMatchObject({ code: "file_changed" });
   });
 });
