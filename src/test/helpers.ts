@@ -1,7 +1,10 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { list as tarList } from "tar";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { createGunzip } from "node:zlib";
+import { extract, type Header } from "tar-stream";
 
 export async function makeTree(files: Record<string, string>, name = "proj"): Promise<string> {
   const base = await mkdtemp(join(tmpdir(), "rivtor-test-"));
@@ -16,12 +19,22 @@ export async function makeTree(files: Record<string, string>, name = "proj"): Pr
 }
 
 export async function tarEntries(data: Uint8Array): Promise<string[]> {
-  const dir = await mkdtemp(join(tmpdir(), "rivtor-tar-"));
-  const file = join(dir, "t.tar.gz");
-  await writeFile(file, data);
-  const names: string[] = [];
-  await tarList({ file, onReadEntry: (e) => void names.push(e.path) });
-  return names.sort();
+  return (await readTar(data)).map(({ header }) => header.name).sort();
+}
+
+export async function readTar(data: Uint8Array): Promise<Array<{ header: Header; body: Buffer }>> {
+  const reader = extract();
+  const entries: Array<{ header: Header; body: Buffer }> = [];
+  reader.on("entry", (header, stream, next) => {
+    const chunks: Buffer[] = [];
+    stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+    stream.on("end", () => {
+      entries.push({ header, body: Buffer.concat(chunks) });
+      next();
+    });
+  });
+  await pipeline(Readable.from([data]), createGunzip(), reader);
+  return entries;
 }
 
 export interface Recorded {
