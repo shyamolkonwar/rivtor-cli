@@ -185,7 +185,7 @@ export type MigrationTool = "prisma" | "drizzle" | "alembic" | "django" | "sql";
 export type TokenScope = "read" | "deploy" | "admin";
 
 export type ApprovalAction =
-  "destroy" | "drop_database" | "destructive_migration" | "db_write" | "db_restore";
+  "destroy" | "drop_database" | "destructive_migration" | "db_write" | "db_restore" | "db_import";
 
 /** Returned in AgentError.approval when status is needs_approval. */
 export interface ApprovalRequest {

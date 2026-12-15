@@ -48,10 +48,16 @@ function httpReason(status: number): string {
  * Turns an error response into an AgentError. Accepts an AgentError body, `{ error: AgentError }`,
  * `{ error: "msg" }`/`{ message: "msg" }` or non-JSON bodies (proxies, gateways).
  */
-export function parseErrorBody(status: number, bodyText: string, stage: Stage): AgentError {
+export function parseErrorBody(status: number, bodyText: string, stage: Stage, redact?: (text: string) => string): AgentError {
   let parsed: unknown;
   try {
-    parsed = bodyText ? JSON.parse(bodyText) : undefined;
+    parsed = bodyText ? JSON.parse(bodyText, redact && ((_key, value: unknown) => {
+      if (typeof value === "string") return redact(value);
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        return Object.fromEntries(Object.entries(value).map(([name, entry]) => [redact(name), entry]));
+      }
+      return value;
+    })) : undefined;
   } catch {
     parsed = undefined;
   }
@@ -78,7 +84,8 @@ export function parseErrorBody(status: number, bodyText: string, stage: Stage): 
     if (typeof o.message === "string") message = o.message;
     else if (typeof o.error === "string") message = o.error;
   }
-  const snippet = bodyText.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+  const safeBody = redact ? (parsed === undefined ? redact(bodyText) : JSON.stringify(parsed)) : bodyText;
+  const snippet = safeBody.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
   const retryable = status >= 500 || status === 429;
   return {
     status: "failed",
@@ -114,6 +121,7 @@ interface RequestOptions {
   signal?: AbortSignal;
   /** allow calling without a token (healthz) */
   anonymous?: boolean;
+  redactError?: (text: string) => string;
 }
 
 export class ApiClient {
@@ -184,11 +192,12 @@ export class ApiClient {
       const err = lastErr;
       const reason = (err as Error & { cause?: { code?: string; message?: string } })?.cause?.code
         ?? (err as Error)?.message ?? String(err);
+      const cause = `Could not reach the Rivtor API at ${this.apiUrl} (${reason}).`;
       throw new RivtorApiError(0, {
         status: "failed",
         stage,
         code: "network_error",
-        cause: `Could not reach the Rivtor API at ${this.apiUrl} (${reason}).`,
+        cause: opts.redactError ? opts.redactError(cause) : cause,
         fix: "Check your internet connection (and RIVTOR_API_URL if you set it), then retry.",
         retryable: true,
       });
@@ -196,7 +205,7 @@ export class ApiClient {
 
     if (!res.ok) {
       const text = await res.text().catch(() => "");
-      throw new RivtorApiError(res.status, parseErrorBody(res.status, text, stage));
+      throw new RivtorApiError(res.status, parseErrorBody(res.status, text, stage, opts.redactError));
     }
     if (opts.raw) return res as unknown as T;
     if (res.status === 204) return undefined as T;
@@ -218,8 +227,8 @@ export class ApiClient {
 
   // ---- endpoints -------------------------------------------------------------------------
 
-  me(): Promise<Record<string, unknown>> {
-    return this.request("GET", "/v1/me", { stage: "auth" });
+  me(redactError?: (text: string) => string, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    return this.request("GET", "/v1/me", { stage: "auth", redactError, signal });
   }
 
   listProjects(): Promise<unknown> {
@@ -340,6 +349,23 @@ export class ApiClient {
     });
   }
 
+  /** `db import` step 1: uploads a pg_dump file; answers needs_approval (HTTP 409) with the import id in approval.details. */
+  dbImportUpload(slug: string, file: Blob, filename: string): Promise<unknown> {
+    const form = new FormData();
+    form.set("file", file, filename);
+    return this.request("POST", `/v1/projects/${enc(slug)}/db/import`, { form, stage: "db" });
+  }
+
+  /** `db import` step 2: starts the approved import in the background. */
+  dbImportApply(slug: string, importId: string, approvalToken: string, acknowledgeNoUndo = false): Promise<unknown> {
+    return this.request("POST", `/v1/projects/${enc(slug)}/db/import/${enc(importId)}`, { json: { approval_token: approvalToken, acknowledge_no_undo: acknowledgeNoUndo }, stage: "db" });
+  }
+
+  /** `db import` step 3: fetch the current operation status. */
+  dbImportStatus(slug: string, importId: string): Promise<unknown> {
+    return this.request("GET", `/v1/projects/${enc(slug)}/db/import/${enc(importId)}`, { stage: "db" });
+  }
+
   dbExport(slug: string): Promise<Response> {
     return this.request<Response>("GET", `/v1/projects/${enc(slug)}/db/export`, { raw: true, stage: "db" });
   }
@@ -375,6 +401,27 @@ function enc(s: string): string {
 }
 
 // ---- response normalisation (the API is evolving; be liberal in what we accept) ----------
+
+/**
+ * A change to an existing subscription (`kind: "update"`) is applied only when the API sends the
+ * user back to the dashboard billing page. Any other URL is a payment page: the plan switches after
+ * that payment succeeds, whatever `message` says.
+ */
+export function planChangeAwaitsPayment(res: Record<string, unknown>): boolean {
+  if (res.kind !== "update" || typeof res.url !== "string" || !res.url) return false;
+  try {
+    // Segment check, not a prefix: WEB_PUBLIC_URL may carry a path prefix in self-hosted setups.
+    return !new URL(res.url).pathname.includes("/dashboard/billing");
+  } catch {
+    return true;
+  }
+}
+
+/** The checkout response, with `applied: false` and an honest `message` while a plan change awaits payment. */
+export function describeCheckout(res: Record<string, unknown>, plan: string): Record<string, unknown> {
+  if (!planChangeAwaitsPayment(res)) return res;
+  return { ...res, applied: false, message: `Not switched yet: the plan changes to ${plan} only after the payment at this link succeeds.` };
+}
 
 const TERMINAL = new Set(["live", "failed", "needs_input", "needs_approval", "cancelled", "canceled", "error"]);
 

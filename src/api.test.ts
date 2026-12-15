@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiClient, RivtorApiError, normalizeDeployment, normalizeLogs, parseErrorBody } from "./api.js";
+import { ApiClient, RivtorApiError, describeCheckout, normalizeDeployment, normalizeLogs, parseErrorBody, planChangeAwaitsPayment } from "./api.js";
 import { json, mockFetch } from "./test/helpers.js";
 
 const fails = (p: Promise<unknown>): Promise<RivtorApiError> =>
@@ -120,6 +120,24 @@ describe("normalizeLogs", () => {
     expect(normalizeLogs([{ id: "a", line: "x" }, { id: "b", text: "y" }]).cursor).toBe("b");
     expect(normalizeLogs({ lines: [], next: 9 }).cursor).toBe(9);
     expect(normalizeLogs("a\nb").lines.map((l) => l.message)).toEqual(["a", "b"]);
+  });
+});
+
+describe("planChangeAwaitsPayment", () => {
+  it("only update-kind responses with a non-dashboard URL await payment", () => {
+    expect(planChangeAwaitsPayment({ kind: "update", url: "https://checkout.dodopayments.com/pay/abc" })).toBe(true);
+    expect(planChangeAwaitsPayment({ kind: "update", url: "https://rivtor.com/dashboard/billing?status=updated" })).toBe(false);
+    expect(planChangeAwaitsPayment({ kind: "update", url: "https://self.example/rivtor/dashboard/billing?status=updated" })).toBe(false);
+    expect(planChangeAwaitsPayment({ kind: "checkout", url: "https://checkout.dodopayments.com/session/x" })).toBe(false);
+    expect(planChangeAwaitsPayment({ kind: "update" })).toBe(false);
+    expect(planChangeAwaitsPayment({ kind: "update", url: "not a url" })).toBe(true);
+  });
+  it("describeCheckout rewrites only the pending change", () => {
+    const pending = describeCheckout({ kind: "update", plan: "pro", url: "https://checkout.dodopayments.com/pay/abc", message: "Switched to Pro." }, "pro");
+    expect(pending).toMatchObject({ applied: false, url: "https://checkout.dodopayments.com/pay/abc" });
+    expect(String(pending.message)).toMatch(/changes to pro only after the payment/);
+    const applied = { kind: "update", plan: "starter", url: "https://rivtor.com/dashboard/billing?status=updated", message: "Switched to Starter." };
+    expect(describeCheckout(applied, "starter")).toBe(applied);
   });
 });
 

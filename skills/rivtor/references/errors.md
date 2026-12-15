@@ -54,6 +54,10 @@ The app must listen on `0.0.0.0` and the port in `PORT`, e.g.
 | --- | --- |
 | `dockerfile_copy_failed` | The build context is the service folder. The file must exist there, not be in `.dockerignore`/`.gitignore`, and COPY paths must be relative to the service folder. |
 | `dockerfile_syntax_error` | Fix the Dockerfile at the reported line (instruction spelling, `\` continuations). |
+| `dockerfile_unsupported` | Not retryable. Rivtor refused the Dockerfile before building: remove a custom `# syntax=` line, write cache mounts as plain `--mount=type=cache,target=...`, don't use `RIVTOR_CACHE_SCOPE`, use plain heredoc delimiters; then deploy again. |
+| `image_not_allowed` | Not retryable. Use a public-registry image (Docker Hub, ghcr.io, quay.io) as a literal name in `FROM` / `COPY --from` / `image:`. |
+| `build_arg_not_allowed` | Not retryable. A non-public Compose build arg must be read through a BuildKit secret (`RUN --mount=type=secret,id=NAME`), not a build arg. |
+| `dockerfile_outside_context` | Not retryable. Keep the Dockerfile as a regular file inside the service folder (no symlink pointing outside). |
 | `docker_base_image_not_found` | Use a public image with an existing tag in `FROM` (e.g. `node:22-slim`, `python:3.12-slim`). |
 | `railpack_unsupported` | The service root needs its manifest (`package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`, `Cargo.toml`, ...), or add a Dockerfile, or set `rootDir`. |
 | `crlf_line_endings` | Convert scripts to LF (`*.sh text eol=lf` in `.gitattributes` + `git add --renormalize .`, or `dos2unix`). |
